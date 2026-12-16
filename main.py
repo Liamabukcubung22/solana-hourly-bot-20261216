@@ -81,15 +81,21 @@ def on_batch(state, batch):
             sold.add(insurance_symbol)
         insurance_symbol = None
 
-    # Strategy exits.
+    # Strategy exits. A buy decided on bar k fills at bar k+1's open, so the
+    # entry reference price is set from bar k+1's close, not the decision
+    # bar's close: exits then measure from near the actual fill.
     for symbol in list(entry):
         held = state.positions.get(symbol)
         close = state.close(symbol)
         if held is None or close is None:
-            if held is None:
+            if held is None and seq > entry[symbol][0]:
                 del entry[symbol]
             continue
         entry_seq, entry_close, peak_close = entry[symbol]
+        if entry_close is None:
+            entry[symbol][1] = close
+            entry[symbol][2] = close
+            continue
         peak_close = max(peak_close, close)
         entry[symbol][2] = peak_close
         ret = close / entry_close - 1.0
@@ -150,7 +156,7 @@ def on_batch(state, batch):
                             "max_slippage_bps": MAX_SLIPPAGE_BPS,
                         }
                     )
-                    entry[symbol] = [seq, state.close(symbol), state.close(symbol)]
+                    entry[symbol] = [seq, None, None]
 
     # Minimum-trades insurance: small round trips in a quiet window.
     if (
